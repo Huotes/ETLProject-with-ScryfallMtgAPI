@@ -1,7 +1,7 @@
-venv/
-.vscode/
+data/
 __pycache__/
 *.pyc
 .env
-data/raw/
-data/raw/cards.json
+venv/
+.venv/
+*venv

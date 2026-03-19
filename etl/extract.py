@@ -1,28 +1,41 @@
+"""Extract: download bulk da Scryfall com streaming direto pro disco."""
+
+import logging
 import requests
-import json
-from pathlib import Path
 
-API_URL = "https://api.scryfall.com"
+from etl.config import SCRYFALL_BULK_URL, BULK_TYPE, RAW_DATA_PATH, DOWNLOAD_CHUNK_KB
 
-def download_bulk_cards(output_path="data/raw/cards.json"):
+log = logging.getLogger(__name__)
 
-    print("Buscando metadados do bulk...")
-    bulk_meta = requests.get( f"{API_URL}/bulk-data")
-    bulk_meta.raise_for_status()
 
-    bulk_data = bulk_meta.json()["data"]
+def _get_download_url() -> str:
+    """Busca a URL de download do bulk na API da Scryfall."""
+    resp = requests.get(SCRYFALL_BULK_URL, timeout=30)
+    resp.raise_for_status()
+    bulk = next(b for b in resp.json()["data"] if b["type"] == BULK_TYPE)
+    return bulk["download_uri"]
 
-    default_cards = next( b for b in bulk_data if b["type"] == "default_cards" ) 
 
-    download_url = default_cards["download_uri"]
-    print("Download iniciado... (isso pode demorar)")
+def download_bulk_cards() -> None:
+    """Faz streaming do JSON direto pro disco"""
+    if RAW_DATA_PATH.exists():
+        log.info("Arquivo já existe: %s — pulando download.", RAW_DATA_PATH)
+        return
 
-    response = requests.get(download_url)
-    response.raise_for_status()
+    url = _get_download_url()
+    log.info("Download iniciado: %s", url)
 
-    Path(output_path).parent.mkdir(parents=True, exist_ok=True)
+    RAW_DATA_PATH.parent.mkdir(parents=True, exist_ok=True)
+    chunk_size = DOWNLOAD_CHUNK_KB * 1024
 
-    with open(output_path, "w", encoding="utf-8") as f:
-        json.dump(response.json(), f)
+    with requests.get(url, stream=True, timeout=300) as resp:
+        resp.raise_for_status()
+        total = 0
+        with open(RAW_DATA_PATH, "wb") as f:
+            for chunk in resp.iter_content(chunk_size=chunk_size):
+                f.write(chunk)
+                total += len(chunk)
+                if total % (50 * 1024 * 1024) < chunk_size:
+                    log.info("Baixados: %.0f MB", total / 1024 / 1024)
 
-    print(f"Bulk salvo em {output_path}")
+    log.info("Download completo: %.0f MB", total / 1024 / 1024)

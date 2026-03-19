@@ -1,3 +1,3 @@
-requests
-pymongo
-ijson
+requests>=2.31,<3
+pymongo>=4.6,<5
+ijson>=3.2,<4
